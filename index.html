@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f7f8" />
+    <title>Oregon Boundary Browser</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="./styles.css?v=20261207-1751" />
+  </head>
+  <body>
+    <main class="app">
+      <aside class="sidebar">
+        <header class="brand">
+          <div class="brand-mark" aria-hidden="true">B</div>
+          <div>
+            <h1>OSU Lidar Explorer</h1>
+          </div>
+        </header>
+
+        <section class="layers-section" aria-labelledby="layers-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="layers-title">Boundary layers</h2>
+              <p id="layer-count" class="muted">0 visible / 0 total</p>
+            </div>
+            <button id="reload-button" class="layer-refresh" type="button" title="Reload layers" aria-label="Reload layers">
+              ↻
+            </button>
+          </div>
+          <div class="layer-tools">
+            <label class="visually-hidden" for="layer-search">Search boundary layers</label>
+            <input id="layer-search" class="layer-search" type="search" placeholder="Search boundary layers…" autocomplete="off" />
+            <div class="layer-bulk-actions">
+              <label class="layer-bulk-toggle">
+                <input id="select-all-layers" type="checkbox" aria-label="Select all boundary layers" disabled />
+                <span class="layer-switch-track" aria-hidden="true"></span>
+                <span>Select all layers</span>
+              </label>
+            </div>
+          </div>
+          <div id="layer-loading" class="layer-loading" role="status" aria-live="polite" hidden>
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <span>Loading boundary shapefiles...</span>
+          </div>
+          <ul id="layer-list" class="layer-list"></ul>
+        </section>
+
+        <section class="selection-section" aria-labelledby="selection-title">
+          <p id="selection-label" class="selection-label">0 tiles selected</p>
+          <p id="selection-hint" class="selection-hint">
+            Enable a boundary layer, then click tiles or draw a box.
+          </p>
+          <ul id="selected-list" class="selected-list"></ul>
+          <button id="review-laz-button" class="review-laz-button" type="button" disabled>
+            Find LAZ files
+          </button>
+          <button id="clear-selection-button" class="clear-selection-button" type="button" disabled>
+            Clear selection
+          </button>
+        </section>
+      </aside>
+
+      <section class="map-panel" aria-label="Interactive boundary map">
+        <div class="map-topbar">
+          <div class="map-title">
+            <span class="map-dot" aria-hidden="true"></span>
+            <span>Map canvas</span>
+          </div>
+          <div class="map-actions">
+            <button id="fit-button" class="map-action" type="button" disabled>
+              <span aria-hidden="true">⤢</span>
+              Fit all layers
+            </button>
+            <button id="draw-box-button" class="map-action" type="button" aria-pressed="false" disabled>
+              <span aria-hidden="true">▱</span>
+              Draw selection box
+            </button>
+          </div>
+        </div>
+        <div id="map" role="application" aria-label="Map showing shapefile boundaries"></div>
+        <div class="map-attribution-note">Click tiles to toggle selection · Box selects intersecting tiles</div>
+      </section>
+    </main>
+
+    <dialog id="laz-modal" class="laz-modal" aria-labelledby="laz-modal-title">
+      <div class="laz-modal-content">
+        <header class="laz-modal-header">
+          <div>
+            <h2 id="laz-modal-title">Preview file download</h2>
+          </div>
+          <button id="laz-modal-close" class="laz-modal-close" type="button" aria-label="Close LAZ file summary">
+            &times;
+          </button>
+        </header>
+        <div class="laz-table-container" tabindex="0" aria-label="LAZ file summary table">
+          <table class="laz-table">
+            <thead>
+              <tr>
+                <th scope="col">Layer ID</th>
+                <th scope="col">File name</th>
+                <th scope="col">Size</th>
+              </tr>
+            </thead>
+            <tbody id="laz-results"></tbody>
+            <tfoot>
+              <tr>
+                <th scope="row" colspan="2">Total files found</th>
+                <td id="laz-total-count">0</td>
+              </tr>
+              <tr>
+                <th scope="row" colspan="2">Total size</th>
+                <td id="laz-total-size">0 B</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <footer class="laz-modal-footer">
+          <button id="laz-modal-done" class="laz-modal-secondary" type="button">Close</button>
+          <button id="copy-laz-button" class="review-laz-button" type="button" disabled>
+            Choose location to download LAZ files
+          </button>
+        </footer>
+      </div>
+    </dialog>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="./app.js?v=20261207-1823"></script>
+  </body>
+</html>
