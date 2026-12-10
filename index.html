@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f5f7f8" />
-    <title>Oregon Boundary Browser</title>
+    <title>OSU Lidar Explorer</title>
+    <link rel="icon" type="image/jpeg" href="./marker.jpg" />
     <link
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -17,7 +18,7 @@
     <main class="app">
       <aside class="sidebar">
         <header class="brand">
-          <div class="brand-mark" aria-hidden="true">B</div>
+          <img class="brand-icon" src="./marker.jpg" alt="" aria-hidden="true" />
           <div>
             <h1>OSU Lidar Explorer</h1>
           </div>
@@ -29,9 +30,6 @@
               <h2 id="layers-title">Boundary layers</h2>
               <p id="layer-count" class="muted">0 visible / 0 total</p>
             </div>
-            <button id="reload-button" class="layer-refresh" type="button" title="Reload layers" aria-label="Reload layers">
-              ↻
-            </button>
           </div>
           <div class="layer-tools">
             <label class="visually-hidden" for="layer-search">Search boundary layers</label>
@@ -58,7 +56,7 @@
           </p>
           <ul id="selected-list" class="selected-list"></ul>
           <button id="review-laz-button" class="review-laz-button" type="button" disabled>
-            Find LAZ files
+            Find LAS/LAZ files
           </button>
           <button id="clear-selection-button" class="clear-selection-button" type="button" disabled>
             Clear selection
@@ -123,7 +121,11 @@
         <footer class="laz-modal-footer">
           <button id="laz-modal-done" class="laz-modal-secondary" type="button">Close</button>
           <button id="copy-laz-button" class="review-laz-button" type="button" disabled>
-            Choose location to download LAZ files
+            <span id="copy-laz-loading" class="copy-laz-loading" hidden>
+              <span class="loading-spinner" aria-hidden="true"></span>
+              <span>Copying files…</span>
+            </span>
+            <span id="copy-laz-button-label">Choose location to download LAZ files</span>
           </button>
         </footer>
       </div>
@@ -134,6 +136,6 @@
       integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
       crossorigin=""
     ></script>
-    <script src="./app.js?v=20261207-1823"></script>
+    <script src="./app.js?v=20261207-1910"></script>
   </body>
 </html>

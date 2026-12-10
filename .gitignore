@@ -2,3 +2,5 @@ db/*
 logs/*
 __pycache__/
 temp/*
+dist/*
+build/*

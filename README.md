@@ -7,7 +7,7 @@ A local web map for browsing Oregon lidar tile boundaries and finding or copying
 - Displays discovered shapefile boundaries on an interactive Leaflet map.
 - Searches and toggles boundary layers, fits the map to visible layers, and selects tiles by clicking or drawing a box.
 - Reviews matching LAZ files, including missing tiles, file sizes, and totals, before copying files to a chosen folder.
-- Logs shapefile discovery and read errors under `logs/`.
+- Writes shapefile read errors to `logs/location_errors.jsonl`, replacing its contents at each startup.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ Install the Python dependency from the project directory:
 py -m pip install -r requirements.txt
 ```
 
-`requirements.txt` installs GeoPandas. Leaflet is loaded from the unpkg CDN by the page.
+`requirements.txt` installs Flask, GeoPandas, and Waitress. Waitress serves the Flask app as its WSGI server; Leaflet is loaded from the unpkg CDN by the page.
 
 ## Run
 
@@ -39,15 +39,13 @@ $env:PORT = "8080"
 py .\app.py
 ```
 
-The app discovers paths on the first run, reads the boundary shapefiles during startup, and saves the combined boundary response to `db/boundaries.json`. Later starts reuse that file, and `/api/boundaries` serves the prepared response without reopening the shapefiles.
+The app loads the boundary layer list at startup without reading the shapefiles. A shapefile is read the first time its layer is enabled, and its GeoJSON and tile IDs are cached in memory for the rest of the session.
 
-To explicitly regenerate the boundary data from the currently configured paths:
+To regenerate automatic path discovery from the configured data root:
 
 ```powershell
-py .\app.py --rebuild-boundaries
+py .\app.py --rebuild
 ```
-
-If `boundaries.json` exists but is unreadable or malformed, startup reports an error rather than silently replacing it. Use the rebuild option to recreate it.
 
 ## Data discovery and configuration
 
@@ -55,13 +53,16 @@ The default data root is set in `app.py`. Under each location directory, the app
 
 The app creates the `db/` directory and uses:
 
-- `automatic_paths.json` for discovered locations and layer paths. It is generated only when it does not already exist.
-- `custom_paths.json` for manually configured paths. Matching custom location/layer entries override automatic entries.
-- `boundaries.json` for the prepared boundary response.
+- `automatic_paths.json` for discovered locations and layer paths. It is generated and refreshed during `--rebuild`.
+- `custom_paths.json` for manually configured paths, read during `--rebuild` and incorporated into `automatic_paths.json`.
 
-Path records require these fields: `location_id`, `layer_name`, `vectors_path`, `points_path`, and `tile_field`. The `vectors_path` must identify a `.shp` file. The configured points folder should contain the corresponding `.laz` files.
+When running from source, `db/` and `logs/` are beside `app.py`. In a PyInstaller build, they are beside the executable; bundled HTML, JavaScript, CSS, and the title icon are served from the PyInstaller asset directory. Place `custom_paths.json` in the executable's `db/` folder and run with `--rebuild` to apply it.
 
-Because existing path databases and boundary data are reused, edits to source data or path records do not automatically refresh `boundaries.json`. Run with `--rebuild-boundaries` after changing those inputs. To regenerate automatic path discovery, remove or back up `db/automatic_paths.json` before starting the app; it will be created again if absent.
+Custom path entries require `location_id` and `vectors_path`. They may also specify `layer_name`, `points_path`, and `tile_field`; an omitted `layer_name` defaults to `location_id`, and an omitted `points_path` is discovered beside the shapefile. A provided points folder is validated for LAS/LAZ files. The `vectors_path` must identify a `.shp` file. If `tile_field` is empty, the app detects a tile-name field when preparing the boundary cache.
+
+At startup, each configured points folder is checked to ensure it exists and contains at least one `.laz` file directly inside it. Invalid paths are written to the error log and prevent the app from starting until corrected.
+
+On a rebuild, custom entries replace automatic vector discovery for their locations and are written into `automatic_paths.json`. Normal starts read only `automatic_paths.json`; after editing `custom_paths.json`, run with `--rebuild` to apply the changes. The rebuild also prepares the boundary cache. On a normal start, the server loads this cache into memory; the browser fetches GeoJSON only for layers that are enabled.
 
 ## Using the map
 
@@ -72,11 +73,15 @@ Because existing path databases and boundary data are reused, edits to source da
 
 ## API
 
-- `GET /api/boundaries` — serves the initialized boundary response.
+- `GET /api/layers` — lists available boundary layers and cached tile counts without returning GeoJSON.
+- `GET /api/boundaries?layerId=<layer-id>` — returns the startup-cached GeoJSON for one requested layer.
 - `POST /api/download-plan` — checks selected tile IDs and returns matching LAZ files and missing tiles.
 - `POST /api/copy-files` — copies the planned files to a selected destination.
 
 ## Logs and generated files
 
-Runtime databases and logs are local generated files. The repository `.gitignore` excludes `db/`, `logs/`, `temp/`, and `__pycache__/`.
+Runtime databases and logs are local generated files. The single error log is truncated when the app starts. The repository `.gitignore` excludes `db/`, `logs/`, `temp/`, and `__pycache__/`.
+
+## Current limitation
+If there are multiple layers in a location and if there is any sublayer in the custom_path, path is not currently supported
 

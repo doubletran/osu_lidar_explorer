@@ -20,7 +20,6 @@ const layerList = document.getElementById("layer-list");
 const layerCount = document.getElementById("layer-count");
 const layerSearch = document.getElementById("layer-search");
 const fitButton = document.getElementById("fit-button");
-const reloadButton = document.getElementById("reload-button");
 const selectAllLayersToggle = document.getElementById("select-all-layers");
 const layerLoading = document.getElementById("layer-loading");
 const layerLoadingMessage = layerLoading.querySelector("span:last-child");
@@ -38,6 +37,8 @@ const lazTotalSize = document.getElementById("laz-total-size");
 const closeLazModalButton = document.getElementById("laz-modal-close");
 const doneLazModalButton = document.getElementById("laz-modal-done");
 const copyLazButton = document.getElementById("copy-laz-button");
+const copyLazButtonLabel = document.getElementById("copy-laz-button-label");
+const copyLazLoading = document.getElementById("copy-laz-loading");
 
 const map = typeof L === "undefined" ? null : L.map("map", { zoomControl: true }).setView([44.0, -120.7], 6);
 const canvasRenderer = map ? L.canvas({ padding: 0.5 }) : null;
@@ -55,7 +56,6 @@ if (map) {
 } else {
   console.error("Leaflet map unavailable; boundary API request will not be made.");
   setStatus("The map library did not load. Check your internet connection and reload.", true);
-  reloadButton.disabled = true;
 }
 
 let loadedLayers = [];
@@ -68,7 +68,6 @@ let drawingPointerId = null;
 let downloadPlan = null;
 let suppressTileClicksUntil = 0;
 
-reloadButton.addEventListener("click", loadConfiguredShapefile);
 layerSearch.addEventListener("input", renderLayers);
 selectAllLayersToggle.addEventListener("change", () => setAllLayersVisible(selectAllLayersToggle.checked));
 fitButton.addEventListener("click", fitAllLayers);
@@ -101,130 +100,146 @@ async function loadConfiguredShapefile() {
   }
   const loadStartedAt = performance.now();
   clearLayers();
-  reloadButton.disabled = true;
   layerLoading.hidden = false;
-  layerLoadingMessage.textContent = "Scanning for matching boundary shapefiles...";
-  console.info("Scanning for matching boundary shapefiles...");
+  layerLoadingMessage.textContent = "Loading boundary layer list...";
 
   try {
-    console.info("Waiting for the next animation frame before requesting boundary data.");
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    const requestUrl = `/api/boundaries?request=${Date.now()}`;
-    console.info("Sending boundary API request.", { url: requestUrl });
-    const response = await fetch(requestUrl, { cache: "no-store" });
-    console.info("Boundary API response received.", {
-      status: response.status,
-      ok: response.ok,
-      elapsedMs: Math.round(performance.now() - loadStartedAt),
-    });
+    const response = await fetch("/api/layers", { cache: "no-store" });
     const result = await response.json();
     if (!response.ok) {
       throw new Error(result.error || `The server returned HTTP ${response.status}.`);
     }
-    if (!Array.isArray(result.datasets) || result.datasets.length === 0) {
-      throw new Error("The server returned no shapefile datasets.");
+    if (!Array.isArray(result.layers)) {
+      throw new Error("The server returned an invalid boundary layer list.");
     }
 
-    const chunkSize = 100;
-    layerLoadingMessage.textContent = `Loading ${result.datasets.length} boundary layers...`;
-    for (const [index, dataset] of result.datasets.entries()) {
+    loadedLayers = result.layers.map((dataset) => {
       if (
-        !dataset.geojson ||
-        dataset.geojson.type !== "FeatureCollection" ||
-        !Array.isArray(dataset.geojson.features)
+        typeof dataset.locationId !== "string" ||
+        typeof dataset.layerId !== "string" ||
+        typeof dataset.layerName !== "string"
       ) {
-        throw new Error(`The server returned invalid GeoJSON for ${dataset.name}.`);
+        throw new Error("The server returned invalid boundary layer metadata.");
       }
-      const features = dataset.geojson.features;
-      if (features.length === 0) {
-        throw new Error(`${dataset.name} contains no features.`);
-      }
-
-      layerLoadingMessage.textContent = `Loading layer ${index + 1} of ${result.datasets.length}: ${dataset.layerName}`;
-      const color = colorForName(dataset.layerId || dataset.locationId || String(index));
-      const layer = L.featureGroup();
-      const geoJsonOptions = {
-        renderer: canvasRenderer,
-        style: {
-          color,
-          weight: 1.5,
-          opacity: 0.9,
-          fillColor: color,
-          fillOpacity: 0.07,
-        },
-        onEachFeature: (feature, featureLayer) => {
-          const properties = feature.properties || {};
-          const tileId = String(properties.__viewer_tile_id || "");
-          if (!tileId) return;
-          const selectionId = JSON.stringify([dataset.locationId, dataset.layerId, tileId]);
-          let tileItem = tileItems.get(selectionId);
-          if (!tileItem) {
-            tileItem = {
-              layers: [],
-              label: `${dataset.layerId} · ${tileId}`,
-              locationId: dataset.locationId,
-              layerId: dataset.layerId,
-              layerName: dataset.layerName,
-              tileId,
-              color,
-            };
-            tileItems.set(selectionId, tileItem);
-          }
-          tileItem.layers.push(featureLayer);
-          featureLayer.on("click", (event) => {
-            L.DomEvent.stop(event.originalEvent);
-              if (Date.now() < suppressTileClicksUntil) return;
-              toggleTile(selectionId);
-          });
-        },
-      };
-
-      for (let offset = 0; offset < features.length; offset += chunkSize) {
-        const featureBatch = features.slice(offset, offset + chunkSize);
-        const processedCount = Math.min(offset + featureBatch.length, features.length);
-        layerLoadingMessage.textContent = `Loading layer ${index + 1} of ${result.datasets.length}: ${dataset.layerName} (${processedCount.toLocaleString()} of ${features.length.toLocaleString()} features)`;
-        layer.addLayer(L.geoJSON({ type: "FeatureCollection", features: featureBatch }, geoJsonOptions));
-        await yieldToBrowser();
-      }
-
-      loadedLayers.push({
-        name: dataset.name,
+      const tileCount = Number.isInteger(dataset.tileCount) && dataset.tileCount >= 0
+        ? dataset.tileCount
+        : null;
+      return {
         locationId: dataset.locationId,
         layerId: dataset.layerId,
         layerName: dataset.layerName,
-        color,
-        layer,
-        count: features.length,
+        tileCount,
+        color: colorForName(dataset.layerId),
+        layer: L.featureGroup(),
+        loaded: false,
+        loading: false,
+        loadPromise: null,
         visible: false,
-      });
-      dataset.geojson = null;
-      renderLayers();
-      await yieldToBrowser();
-    }
-
+      };
+    });
     renderLayers();
     renderSelectionSummary();
-    fitAllLayers();
-    const featureCount = loadedLayers.reduce((total, item) => total + item.count, 0).toLocaleString();
-    console.info("Boundary shapefile loading complete", {
-      layers: loadedLayers.length,
-      features: featureCount,
-      locationsWithoutMatchingShapefiles: result.skippedLocations || [],
-    });
+    console.info(`Registered ${loadedLayers.length} boundary layers in ${Math.round(performance.now() - loadStartedAt)}ms.`);
   } catch (error) {
     clearLayers();
+    setStatus(error.message || "Could not load boundary layer information.", true);
     console.error("Boundary shapefile loading failed.", {
       elapsedMs: Math.round(performance.now() - loadStartedAt),
       error,
     });
   } finally {
     layerLoading.hidden = true;
-    reloadButton.disabled = false;
-    console.info("Boundary load attempt finished.", {
-      elapsedMs: Math.round(performance.now() - loadStartedAt),
-      loadedLayers: loadedLayers.length,
-    });
   }
+}
+
+async function loadLayerBoundaries(item) {
+  if (item.loaded) return;
+  if (item.loadPromise) return item.loadPromise;
+
+  item.loading = true;
+  renderLayers();
+  item.loadPromise = (async () => {
+    try {
+      const requestUrl = `/api/boundaries?layerId=${encodeURIComponent(item.layerId)}`;
+      const response = await fetch(requestUrl, { cache: "no-store" });
+      const dataset = await response.json();
+      if (!response.ok) {
+        throw new Error(dataset.error || `The server returned HTTP ${response.status}.`);
+      }
+      if (
+        dataset.layerId !== item.layerId ||
+        !dataset.geojson ||
+        dataset.geojson.type !== "FeatureCollection" ||
+        !Array.isArray(dataset.geojson.features)
+      ) {
+        throw new Error(`The server returned invalid GeoJSON for ${item.layerName}.`);
+      }
+      const features = dataset.geojson.features;
+      if (features.length === 0) {
+        throw new Error(`${item.layerName} contains no features.`);
+      }
+      const geoJsonOptions = {
+        renderer: canvasRenderer,
+        style: {
+          color: item.color,
+          weight: 1.5,
+          opacity: 0.9,
+          fillColor: item.color,
+          fillOpacity: 0.07,
+        },
+        onEachFeature: (feature, featureLayer) => {
+          const properties = feature.properties || {};
+          const tileId = String(properties.__viewer_tile_id || "");
+          if (!tileId) return;
+          const selectionId = JSON.stringify([item.locationId, item.layerId, tileId]);
+          let tileItem = tileItems.get(selectionId);
+          if (!tileItem) {
+            tileItem = {
+              layers: [],
+              label: `${item.layerId} · ${tileId}`,
+              locationId: item.locationId,
+              layerId: item.layerId,
+              layerName: item.layerName,
+              tileId,
+              color: item.color,
+            };
+            tileItems.set(selectionId, tileItem);
+          }
+          tileItem.layers.push(featureLayer);
+          featureLayer.on("click", (event) => {
+            L.DomEvent.stop(event.originalEvent);
+            if (Date.now() < suppressTileClicksUntil) return;
+            toggleTile(selectionId);
+          });
+        },
+      };
+
+      for (let offset = 0; offset < features.length; offset += 100) {
+        const featureBatch = features.slice(offset, offset + 100);
+        item.layer.addLayer(
+          L.geoJSON({ type: "FeatureCollection", features: featureBatch }, geoJsonOptions),
+        );
+        await yieldToBrowser();
+      }
+      item.loaded = true;
+    } catch (error) {
+      item.layer.clearLayers();
+      for (const [selectionId, tileItem] of tileItems) {
+        if (tileItem.layerId === item.layerId) {
+          tileItems.delete(selectionId);
+          selectedTileIds.delete(selectionId);
+        }
+      }
+      throw error;
+    }
+  })().finally(() => {
+    item.loading = false;
+    item.loadPromise = null;
+    renderLayers();
+    renderSelectionSummary();
+  });
+  return item.loadPromise;
 }
 
 function renderLayers() {
@@ -262,7 +277,7 @@ function renderLayers() {
         createLayerRow(
           item,
           locationId,
-          `${item.count.toLocaleString()} ${item.count === 1 ? "tile" : "tiles"}`,
+          layerMetadataText(item),
           () => setLayerVisibility(item, !item.visible),
           () => fitLayer(item.layer),
           item.visible,
@@ -298,7 +313,7 @@ function renderLayers() {
         createLayerRow(
           item,
           item.layerName,
-          `${item.count.toLocaleString()} ${item.count === 1 ? "tile" : "tiles"}`,
+          layerMetadataText(item),
           () => setLayerVisibility(item, !item.visible),
           () => fitLayer(item.layer),
           item.visible,
@@ -315,9 +330,15 @@ function renderLayers() {
   if (renderedGroups === 0) {
     const empty = document.createElement("li");
     empty.className = "empty-layers";
-    empty.textContent = query ? "No matching boundary layers." : "No boundary layers loaded.";
+    empty.textContent = query ? "No matching boundary layers." : "No boundary layers configured.";
     layerList.append(empty);
   }
+}
+
+function layerMetadataText(item) {
+  if (item.loading) return "Loading boundaries…";
+  if (item.tileCount === null) return "";
+  return `${item.tileCount.toLocaleString()} ${item.tileCount === 1 ? "tile" : "tiles"}`;
 }
 
 function createLayerRow(item, label, metadataText, onToggle, onFit, checked, indeterminate = false, className = "") {
@@ -347,7 +368,15 @@ function createLayerRow(item, label, metadataText, onToggle, onFit, checked, ind
 
   const metadata = document.createElement("span");
   metadata.className = "layer-meta";
-  metadata.textContent = metadataText;
+  metadata.setAttribute("aria-live", "polite");
+  if (item.loading) {
+    const spinner = document.createElement("span");
+    spinner.className = "loading-spinner layer-row-spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    metadata.append(spinner, document.createTextNode(` ${metadataText}`));
+  } else {
+    metadata.textContent = metadataText;
+  }
 
   const fit = document.createElement("button");
   fit.className = "fit-layer";
@@ -363,33 +392,39 @@ function createLayerRow(item, label, metadataText, onToggle, onFit, checked, ind
   return row;
 }
 
-function setLayerVisibility(item, visible) {
-  if (item.visible === visible) return;
+async function setLayerVisibility(item, visible, fitAfterLoad = true) {
+  if (item.visible === visible && (!visible || item.loaded)) return;
   item.visible = visible;
-  if (visible) item.layer.addTo(map);
-  else map.removeLayer(item.layer);
+  if (!visible) {
+    map.removeLayer(item.layer);
+    if (boxModeEnabled && !loadedLayers.some((layer) => layer.visible)) setBoxMode(false);
+    renderLayers();
+    return;
+  }
+
   renderLayers();
-  if (visible) fitLayer(item.layer);
+  try {
+    await loadLayerBoundaries(item);
+    if (!item.visible) return;
+    item.layer.addTo(map);
+    renderLayers();
+    if (fitAfterLoad) fitLayer(item.layer);
+  } catch (error) {
+    item.visible = false;
+    renderLayers();
+    setStatus(error.message || `Could not load ${item.layerName}.`, true);
+  }
 }
 
-function setGroupVisibility(items, visible) {
-  for (const item of items) {
-    if (item.visible === visible) continue;
-    item.visible = visible;
-    if (visible) item.layer.addTo(map);
-    else map.removeLayer(item.layer);
-  }
-  renderLayers();
+async function setGroupVisibility(items, visible) {
+  await Promise.all(items.map((item) => setLayerVisibility(item, visible, false)));
   if (visible) fitLayers(items);
 }
 
-function setAllLayersVisible(visible) {
-  for (const item of loadedLayers) {
-    if (item.visible === visible) continue;
-    item.visible = visible;
-    if (visible) item.layer.addTo(map);
-    else map.removeLayer(item.layer);
-  }
+async function setAllLayersVisible(visible) {
+  await Promise.all(
+    loadedLayers.map((item) => setLayerVisibility(item, visible, false)),
+  );
   if (!visible && boxModeEnabled) setBoxMode(false);
   renderLayers();
   if (visible) fitAllLayers();
@@ -579,7 +614,7 @@ async function reviewLazFiles() {
       const row = document.createElement("tr");
       const values = [
         file.layerId,
-        file.name,
+        file.relativePath || file.name,
         file.available ? formatBytes(file.size) : "—",
       ];
       for (const [index, value] of values.entries()) {
@@ -609,6 +644,9 @@ async function copyLazFiles() {
   if (!downloadPlan || downloadPlan.files.length === 0) return;
   const plan = downloadPlan;
   copyLazButton.disabled = true;
+  copyLazButton.setAttribute("aria-busy", "true");
+  copyLazButtonLabel.hidden = true;
+  copyLazLoading.hidden = false;
   setStatus("Choose a destination folder in the folder dialog…");
   try {
     const response = await fetch("/api/copy-files", {
@@ -639,6 +677,9 @@ async function copyLazFiles() {
     setStatus(error.message || "Could not copy the selected LAZ files.", true);
   } finally {
     copyLazButton.disabled = !plan.files.length;
+    copyLazButton.removeAttribute("aria-busy");
+    copyLazLoading.hidden = true;
+    copyLazButtonLabel.hidden = false;
   }
 }
 
