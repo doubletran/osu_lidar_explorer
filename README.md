@@ -6,9 +6,8 @@ A local web map for browsing Oregon lidar tile boundaries and finding or copying
 
 - Displays discovered shapefile boundaries on an interactive Leaflet map.
 - Searches and toggles boundary layers, fits the map to visible layers, and selects tiles by clicking or drawing a box.
-- Reviews matching LAZ files, including missing tiles, file sizes, and totals, before copying files to a chosen folder.
-- Writes shapefile read errors to `logs/location_errors.jsonl`, replacing its contents at each startup.
-
+- Find matching LAZ files for the selected tiles, including missing tiles, file sizes, and totals, before copying files to a chosen folder.
+- 
 ## Requirements
 
 - Windows and Python
@@ -49,12 +48,15 @@ py .\app.py --rebuild
 
 ## Data discovery and configuration
 
-The default data root is set in `app.py`. Under each location directory, the app searches `VECTOR` or `VECTORS` folders for shapefiles whose names contain `_075_` or `_0_75_`. Names containing `photo` or `ortho` are excluded. `POINTS` and `RASTERS` directories are excluded from vector discovery.
+### 1. Initialization (run with the --rebuild options)
+At initialization, the app searches each lidar project inside the Oregon Lidar Consortium Project Data. Under each location directory, the app searches `VECTOR` or `VECTORS` folders for shapefiles whose names contain `_075_` or `_0_75_` (these are 0.75 minutes tile) `POINTS` and `RASTERS` directories are excluded from vector discovery. The program then find the corresponding POINTS folder (usually at the same level of the `VECTOR` folder) that contains at least one .laz file and find the `tile_field` in the shapefile (usually tile_id). After each location, the program will define layers : obj (
+#### Multiple sublayers
+By default, each location should have one matching shapefile. However, some projects involve using different projections (UTM10/UTM11), different areas, or different types of data (Near Infrared or Topobathyematric data). As a result, multiple matching shapefiles would be found. In this case, the program automatically reIn those cases, the program automatically find matching POINTS/
 
 The app creates the `db/` directory and uses:
 
 - `automatic_paths.json` for discovered locations and layer paths. It is generated and refreshed during `--rebuild`.
-- `custom_paths.json` for manually configured paths, read during `--rebuild` and incorporated into `automatic_paths.json`.
+- `custom_paths.json` for manually configured paths, read during `--rebuild` and incorporated into `automatic_paths.json`. `custom_paths.json` need at least 
 
 When running from source, `db/` and `logs/` are beside `app.py`. In a PyInstaller build, they are beside the executable; bundled HTML, JavaScript, CSS, and the title icon are served from the PyInstaller asset directory. Place `custom_paths.json` in the executable's `db/` folder and run with `--rebuild` to apply it.
 
